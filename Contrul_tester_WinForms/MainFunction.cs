@@ -24,7 +24,7 @@ namespace Contrul_tester
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
-        
+
         // Input State
         private bool isForward = false;
         private bool isBackward = false;
@@ -243,30 +243,38 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                    if (stream == null) break;
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    // Optimized: Removed polling loop and Task.Delay(10)
+                    // ReadAsync waits efficiently until data arrives
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+
+                    if (read == 0)
                     {
-                        await Task.Delay(10);
+                        // Connection closed by server
+                        OnLog?.Invoke("Server disconnected.");
+                        Disconnect();
+                        break;
+                    }
+
+                    collected += read;
+                    lastReceivedTime = DateTime.Now;
+
+                    if (collected == 24)
+                    {
+                        ProcessPacket(buffer);
+                        collected = 0;
                     }
                 }
             }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                // Handle disconnect primarily
+                if (isConnected)
+                {
+                    OnLog?.Invoke("Receive Error: " + ex.Message);
+                    Disconnect();
+                }
             }
         }
 
