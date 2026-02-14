@@ -1,0 +1,3 @@
+## 2026-02-14 - Network Polling Anti-Pattern
+**Learning:** The C# client code in `Contrul_tester` implemented a polling mechanism with `NetworkStream.DataAvailable` and `Task.Delay(10)` inside a `ReceiveLoop`. This introduced a minimum 10ms latency floor and increased CPU wake-ups unnecessarily. The correct pattern is to use `await stream.ReadAsync` directly, which yields until data is available, reducing latency to near-zero (~0.2ms).
+**Action:** When auditing network components in this codebase (e.g., WinForms or scripts), actively search for `DataAvailable` usage combined with `Thread.Sleep` or `Task.Delay`. Replace with direct asynchronous reads.
