@@ -243,9 +243,19 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
+                        // Optimization: Removed DataAvailable polling and Task.Delay(10)
+                        // Direct await on ReadAsync yields thread until data arrives, minimizing latency.
                         int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+
+                        if (read == 0)
+                        {
+                            // 0 bytes read implies the server closed the connection
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -260,13 +270,15 @@ namespace Contrul_tester
                     }
                     else
                     {
-                        await Task.Delay(10);
+                        // Should be unreachable if isConnected check passes, but as safeguard
+                        await Task.Delay(100);
                     }
                 }
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
