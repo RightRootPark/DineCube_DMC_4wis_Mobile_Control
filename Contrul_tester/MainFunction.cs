@@ -13,12 +13,21 @@ namespace Contrul_tester
         Pivot
     }
 
+    public struct RobotStatus
+    {
+        public double Accel;
+        public double RF;
+        public double RR;
+        public double LF;
+        public double LR;
+    }
+
     public class MainFunction
     {
         // Events for UI Updates
         public event Action<string> OnLog;
         public event Action<bool> OnConnectionChanged;
-        public event Action<double[], int, double> OnStatusReceived; // [Accel, RF, RR, LF, LR], ErrorCode, CycleTimeMs
+        public event Action<RobotStatus, int, double> OnStatusReceived; // [Accel, RF, RR, LF, LR], ErrorCode, CycleTimeMs
         public event Action<string> OnPacketSent;
 
         // TCP Components
@@ -245,78 +254,78 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream == null) break;
+
+                    // Optimization: Use blocking ReadAsync instead of polling DataAvailable + Task.Delay(10)
+                    // This removes the 10ms latency floor and jitter.
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
+                        // Disconnected
+                        break;
+                    }
+
+                    collected += read;
+
+                    // Process multiple packets
+                    while (collected >= 26) // Header(2) + Data(24) = 26
+                    {
+                        // Scan for Header 0xFE, 0xFE
+                        int headerIdx = -1;
+                        for (int i = 0; i < collected - 1; i++)
                         {
-                            collected += read;
-                            
-                            // Process multiple packets
-                            while (collected >= 26) // Header(2) + Data(24) = 26
+                            if (buffer[i] == 0xFE && buffer[i+1] == 0xFE)
                             {
-                                // Scan for Header 0xFE, 0xFE
-                                int headerIdx = -1;
-                                for (int i = 0; i < collected - 1; i++)
+                                headerIdx = i;
+                                break;
+                            }
+                        }
+
+                        if (headerIdx >= 0)
+                        {
+                            // If header is not at start, discard garbage before it
+                            if (headerIdx > 0)
+                            {
+                                Array.Copy(buffer, headerIdx, buffer, 0, collected - headerIdx);
+                                collected -= headerIdx;
+                                continue; // Restart scan from new 0
+                            }
+
+                            // Header is at 0. Check if we have full packet
+                            if (collected >= 26)
+                            {
+                                // Extract Data
+                                byte[] payload = new byte[24];
+                                Array.Copy(buffer, 2, payload, 0, 24);
+                                ProcessPacket(payload);
+                                lastReceivedTime = DateTime.Now;
+
+                                // Shift remaining
+                                int remaining = collected - 26;
+                                if (remaining > 0) Array.Copy(buffer, 26, buffer, 0, remaining);
+                                collected = remaining;
+                            }
+                        }
+                        else
+                        {
+                            // No header found in entire scan area?
+                            // Keep last byte just in case it's first part of header (0xFE)
+                            // Discard rest
+                            if(collected > 0)
+                            {
+                                byte last = buffer[collected - 1];
+                                if (last == 0xFE)
                                 {
-                                    if (buffer[i] == 0xFE && buffer[i+1] == 0xFE)
-                                    {
-                                        headerIdx = i;
-                                        break;
-                                    }
-                                }
-
-                                if (headerIdx >= 0)
-                                {
-                                    // If header is not at start, discard garbage before it
-                                    if (headerIdx > 0)
-                                    {
-                                        Array.Copy(buffer, headerIdx, buffer, 0, collected - headerIdx);
-                                        collected -= headerIdx;
-                                        continue; // Restart scan from new 0
-                                    }
-
-                                    // Header is at 0. Check if we have full packet
-                                    if (collected >= 26)
-                                    {
-                                        // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
-                                        lastReceivedTime = DateTime.Now;
-
-                                        // Shift remaining
-                                        int remaining = collected - 26;
-                                        if (remaining > 0) Array.Copy(buffer, 26, buffer, 0, remaining);
-                                        collected = remaining;
-                                    }
+                                    buffer[0] = 0xFE;
+                                    collected = 1;
                                 }
                                 else
                                 {
-                                    // No header found in entire scan area?
-                                    // Keep last byte just in case it's first part of header (0xFE)
-                                    // Discard rest
-                                    if(collected > 0)
-                                    {
-                                        byte last = buffer[collected - 1];
-                                        if (last == 0xFE)
-                                        {
-                                            buffer[0] = 0xFE;
-                                            collected = 1;
-                                        }
-                                        else
-                                        {
-                                            collected = 0;
-                                        }
-                                    }
-                                    break; // Need more data
+                                    collected = 0;
                                 }
                             }
+                            break; // Need more data
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }
@@ -330,22 +339,30 @@ namespace Contrul_tester
         {
             try
             {
-                double[] vals = new double[5];
+                RobotStatus status = new RobotStatus();
                 int err = 0;
 
-                for (int i = 0; i < 6; i++)
-                {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                // Optimization: Avoid allocation of double[]
+                // Parse Big-Endian Integers directly
 
-                    if (i < 5) vals[i] = raw / 100.0;
-                    else err = raw;
-                }
+                int rawAccel = (buffer[0] << 24) | (buffer[1] << 16) | (buffer[2] << 8) | buffer[3];
+                int rawRF    = (buffer[4] << 24) | (buffer[5] << 16) | (buffer[6] << 8) | buffer[7];
+                int rawRR    = (buffer[8] << 24) | (buffer[9] << 16) | (buffer[10] << 8) | buffer[11];
+                int rawLF    = (buffer[12] << 24) | (buffer[13] << 16) | (buffer[14] << 8) | buffer[15];
+                int rawLR    = (buffer[16] << 24) | (buffer[17] << 16) | (buffer[18] << 8) | buffer[19];
+                int rawErr   = (buffer[20] << 24) | (buffer[21] << 16) | (buffer[22] << 8) | buffer[23];
+
+                status.Accel = rawAccel / 100.0;
+                status.RF = rawRF / 100.0;
+                status.RR = rawRR / 100.0;
+                status.LF = rawLF / 100.0;
+                status.LR = rawLR / 100.0;
+                err = rawErr;
 
                 double ms = (DateTime.Now - lastPacketTime).TotalMilliseconds;
                 lastPacketTime = DateTime.Now;
 
-                OnStatusReceived?.Invoke(vals, err, ms);
+                OnStatusReceived?.Invoke(status, err, ms);
             }
             catch { }
         }
