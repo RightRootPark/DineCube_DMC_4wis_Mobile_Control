@@ -66,7 +66,7 @@ namespace Contrul_tester
 
         private DateTime lastRenderTime = DateTime.MinValue;
 
-        private void OnStatusUpdate(double[] vals, int err, double ms)
+        private void OnStatusUpdate(RobotStatus vals, int err, double ms)
         {
             // Limit UI Update to ~30FPS (33ms)
             if ((DateTime.Now - lastRenderTime).TotalMilliseconds < 33) return;
@@ -74,11 +74,11 @@ namespace Contrul_tester
 
             Dispatcher.Invoke(() =>
             {
-                lblStatAccel.Text = vals[0].ToString("F2");
-                lblStatRF.Text    = vals[1].ToString("F2");
-                lblStatRR.Text    = vals[2].ToString("F2");
-                lblStatLF.Text    = vals[3].ToString("F2");
-                lblStatLR.Text    = vals[4].ToString("F2");
+                lblStatAccel.Text = vals.Accel.ToString("F2");
+                lblStatRF.Text    = vals.RF.ToString("F2");
+                lblStatRR.Text    = vals.RR.ToString("F2");
+                lblStatLF.Text    = vals.LF.ToString("F2");
+                lblStatLR.Text    = vals.LR.ToString("F2");
                 lblStatErr.Text   = err.ToString();
                 lblStatCycle.Text = ms.ToString("F0");
             });

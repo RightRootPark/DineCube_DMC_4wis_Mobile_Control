@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -6,6 +8,15 @@ using System.Threading.Tasks;
 
 namespace Contrul_tester
 {
+    public struct RobotStatus
+    {
+        public double Accel;
+        public double RF;
+        public double RR;
+        public double LF;
+        public double LR;
+    }
+
     public enum DriveMode
     {
         FourWS,
@@ -18,7 +29,7 @@ namespace Contrul_tester
         // Events for UI Updates
         public event Action<string> OnLog;
         public event Action<bool> OnConnectionChanged;
-        public event Action<double[], int, double> OnStatusReceived; // [Accel, RF, RR, LF, LR], ErrorCode, CycleTimeMs
+        public event Action<RobotStatus, int, double> OnStatusReceived; // [Accel, RF, RR, LF, LR], ErrorCode, CycleTimeMs
         public event Action<string> OnPacketSent;
 
         // TCP Components
@@ -245,8 +256,9 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
+                        // Optimization: Use ReadAsync directly to avoid polling loop latency (approx. 10ms jitter)
                         int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
                         if (read > 0)
                         {
@@ -280,9 +292,8 @@ namespace Contrul_tester
                                     if (collected >= 26)
                                     {
                                         // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
+                                        // Optimization: Use ReadOnlySpan to avoid allocating new byte[24]
+                                        ProcessPacket(new ReadOnlySpan<byte>(buffer, 2, 24));
                                         lastReceivedTime = DateTime.Now;
 
                                         // Shift remaining
@@ -313,39 +324,51 @@ namespace Contrul_tester
                                 }
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
+                        else
+                        {
+                            // ReadAsync returns 0 if connection closed
+                            Disconnect();
+                            break;
+                        }
                     }
                 }
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(ReadOnlySpan<byte> buffer)
         {
             try
             {
-                double[] vals = new double[5];
+                // Optimization: Avoid allocating double[5]
+                RobotStatus status = new RobotStatus();
                 int err = 0;
 
-                for (int i = 0; i < 6; i++)
-                {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                // We expect 6 integers (4 bytes each).
+                // buffer is 24 bytes long.
 
-                    if (i < 5) vals[i] = raw / 100.0;
-                    else err = raw;
-                }
+                int rawAccel = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(0, 4));
+                int rawRF = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(4, 4));
+                int rawRR = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(8, 4));
+                int rawLF = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(12, 4));
+                int rawLR = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(16, 4));
+                int rawErr = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(20, 4));
+
+                status.Accel = rawAccel / 100.0;
+                status.RF = rawRF / 100.0;
+                status.RR = rawRR / 100.0;
+                status.LF = rawLF / 100.0;
+                status.LR = rawLR / 100.0;
+                err = rawErr;
 
                 double ms = (DateTime.Now - lastPacketTime).TotalMilliseconds;
                 lastPacketTime = DateTime.Now;
 
-                OnStatusReceived?.Invoke(vals, err, ms);
+                OnStatusReceived?.Invoke(status, err, ms);
             }
             catch { }
         }
