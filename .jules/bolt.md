@@ -1,0 +1,3 @@
+## 2024-05-23 - Windows-Specific Logic Verification on Linux
+**Learning:** `Contrul_tester` targets `net9.0-windows` which cannot be built on Linux. However, core logic like `MainFunction.cs` often has no UI dependencies. Creating a separate Console App (`TestHarness`) targeting `net8.0` allowed verifying the logic and performance optimizations in a Linux environment without needing the full Windows build chain.
+**Action:** When optimizing platform-specific code (e.g., WPF/WinForms) on Linux, isolate the logic into a temporary Console App harness to verify correctness and performance before applying changes.
