@@ -3,6 +3,8 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using System.Buffers;
+using System.Buffers.Binary;
 
 namespace Contrul_tester
 {
@@ -13,19 +15,38 @@ namespace Contrul_tester
         Pivot
     }
 
+    public readonly struct RobotStatus
+    {
+        public readonly double Accel;
+        public readonly double RF;
+        public readonly double RR;
+        public readonly double LF;
+        public readonly double LR;
+        public readonly int ErrorCode;
+
+        public RobotStatus(double accel, double rf, double rr, double lf, double lr, int errorCode)
+        {
+            Accel = accel;
+            RF = rf;
+            RR = rr;
+            LF = lf;
+            LR = lr;
+            ErrorCode = errorCode;
+        }
+    }
+
     public class MainFunction
     {
         // Events for UI Updates
         public event Action<string> OnLog;
         public event Action<bool> OnConnectionChanged;
-        public event Action<double[], int, double> OnStatusReceived; // [Accel, RF, RR, LF, LR], ErrorCode, CycleTimeMs
+        public event Action<RobotStatus, double> OnStatusReceived; // RobotStatus, CycleTimeMs
         public event Action<string> OnPacketSent;
 
         // TCP Components
         private TcpClient client;
         private NetworkStream stream;
         private StreamWriter writer;
-        private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
         private DateTime lastPacketTime = DateTime.Now;
@@ -90,7 +111,6 @@ namespace Contrul_tester
 
                 stream = client.GetStream();
                 writer = new StreamWriter(stream, Encoding.ASCII);
-                // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
 
@@ -279,10 +299,8 @@ namespace Contrul_tester
                                     // Header is at 0. Check if we have full packet
                                     if (collected >= 26)
                                     {
-                                        // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
+                                        // Process Data directly from buffer without allocation
+                                        ProcessPacket(buffer.AsSpan(2, 24));
                                         lastReceivedTime = DateTime.Now;
 
                                         // Shift remaining
@@ -326,26 +344,26 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(ReadOnlySpan<byte> buffer)
         {
             try
             {
-                double[] vals = new double[5];
-                int err = 0;
+                // Optimization: Use BinaryPrimitives for big-endian reading
+                // This avoids manual bit shifting and is potentially SIMD-optimized
 
-                for (int i = 0; i < 6; i++)
-                {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                double accel = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(0, 4)) / 100.0;
+                double rf = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(4, 4)) / 100.0;
+                double rr = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(8, 4)) / 100.0;
+                double lf = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(12, 4)) / 100.0;
+                double lr = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(16, 4)) / 100.0;
+                int err = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(20, 4));
 
-                    if (i < 5) vals[i] = raw / 100.0;
-                    else err = raw;
-                }
+                var status = new RobotStatus(accel, rf, rr, lf, lr, err);
 
                 double ms = (DateTime.Now - lastPacketTime).TotalMilliseconds;
                 lastPacketTime = DateTime.Now;
 
-                OnStatusReceived?.Invoke(vals, err, ms);
+                OnStatusReceived?.Invoke(status, ms);
             }
             catch { }
         }
