@@ -241,32 +241,43 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                    // ⚡ Bolt: Removed stream.DataAvailable and Task.Delay(10) polling.
+                    // Directly awaiting ReadAsync eliminates ~10ms of polling jitter
+                    // and yields the thread efficiently until data arrives.
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    if (read == 0)
                     {
-                        await Task.Delay(10);
+                        // 0 bytes read means the server disconnected gracefully
+                        break;
+                    }
+
+                    if (read > 0)
+                    {
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
+                        }
                     }
                 }
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+            }
+            finally
+            {
+                // Ensure disconnect is called if the loop exits (e.g., read == 0)
+                if (isConnected)
+                {
+                    Disconnect();
+                }
             }
         }
 

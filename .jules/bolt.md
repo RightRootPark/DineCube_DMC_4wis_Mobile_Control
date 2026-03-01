@@ -1,0 +1,3 @@
+## 2024-05-24 - Jitter caused by stream.DataAvailable + Task.Delay polling
+**Learning:** Polling `NetworkStream.DataAvailable` combined with `Task.Delay(10)` in an async TCP receive loop introduces a minimum of 10ms of variable latency (jitter). This is especially problematic for high-frequency (e.g., 100Hz) telemetry streams where consistent, low-latency processing is required.
+**Action:** Replaced polling with a direct, blocking `await stream.ReadAsync()`. `ReadAsync` naturally yields the thread until data arrives, eliminating the artificial polling delay and drastically reducing jitter. Handled graceful disconnects by checking if `ReadAsync` returns 0.
