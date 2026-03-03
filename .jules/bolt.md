@@ -1,0 +1,3 @@
+## 2024-05-24 - Network Receive Loop Jitter
+**Learning:** Using `NetworkStream.DataAvailable` combined with `await Task.Delay(...)` in a high-frequency TCP receive loop creates severe, artificial arrival jitter. The delay acts as an artificial wall, desyncing packet processing from actual network arrival.
+**Action:** Do not poll `DataAvailable`. Instead, directly await `stream.ReadAsync(...)` which is non-blocking to the thread but blocks execution exactly until data arrives, providing instantaneous reaction to network events without CPU spin-locking. Handle disconnection by checking for a `0` byte read return.
