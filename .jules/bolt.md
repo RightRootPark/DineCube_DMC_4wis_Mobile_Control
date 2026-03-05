@@ -1,0 +1,3 @@
+## 2025-03-05 - Network Polling Jitter
+**Learning:** Using `NetworkStream.DataAvailable` paired with `Task.Delay` in a receive loop creates artificial CPU-bound polling and introduces arbitrary latency (jitter) equal to the delay time, degrading real-time control.
+**Action:** Always use pure `await stream.ReadAsync`, which yields without CPU overhead, processes data instantaneously upon arrival, and elegantly returns 0 to signal a graceful disconnect.
