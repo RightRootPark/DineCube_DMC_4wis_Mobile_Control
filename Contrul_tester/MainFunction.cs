@@ -245,8 +245,10 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
+                        // ⚡ Bolt: Removed stream.DataAvailable and Task.Delay(10) to eliminate polling jitter.
+                        // ReadAsync will yield until data arrives, instantly waking the thread without artificial delays.
                         int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
                         if (read > 0)
                         {
@@ -313,10 +315,15 @@ namespace Contrul_tester
                                 }
                             }
                         }
+                        else
+                        {
+                            // 0 bytes read indicates server gracefully closed the socket
+                            break;
+                        }
                     }
                     else
                     {
-                        await Task.Delay(10);
+                        break;
                     }
                 }
             }
