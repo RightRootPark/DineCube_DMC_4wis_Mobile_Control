@@ -1,0 +1,3 @@
+## 2024-05-24 - Zero-allocation parsing in high-frequency networking code
+**Learning:** Frequent array allocations (e.g., `new byte[]` or `Array.Copy` per received packet) in high-frequency network receive loops (10Hz - 100Hz) cause unnecessary Garbage Collector (GC) pressure, which leads to unpredictable latency spikes. Furthermore, manual bit shifting for binary parsing is slower than built-in optimized intrinsics.
+**Action:** Use `ReadOnlySpan<byte>` with slicing and `System.Buffers.Binary.BinaryPrimitives` (like `ReadInt32BigEndian`) to enable fast, safe, zero-allocation binary parsing in high-throughput C# loops.
