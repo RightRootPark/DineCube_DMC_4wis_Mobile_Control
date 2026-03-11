@@ -280,8 +280,8 @@ namespace Contrul_tester
                                     if (collected >= 26)
                                     {
                                         // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
+                                        // ⚡ Bolt Optimization: Use ReadOnlySpan to prevent allocating new byte[24] per packet
+                                        ReadOnlySpan<byte> payload = new ReadOnlySpan<byte>(buffer, 2, 24);
                                         ProcessPacket(payload);
                                         lastReceivedTime = DateTime.Now;
 
@@ -326,7 +326,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(ReadOnlySpan<byte> buffer)
         {
             try
             {
@@ -336,7 +336,8 @@ namespace Contrul_tester
                 for (int i = 0; i < 6; i++)
                 {
                     int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    // ⚡ Bolt Optimization: Use BinaryPrimitives for fast, zero-allocation binary parsing
+                    int raw = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
