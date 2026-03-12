@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -6,6 +7,13 @@ using System.Threading.Tasks;
 
 namespace Contrul_tester
 {
+    public enum DriveMode
+    {
+        FourWS,
+        Crab,
+        Pivot
+    }
+
     public class MainFunction
     {
         // Events for UI Updates
@@ -253,7 +261,8 @@ namespace Contrul_tester
 
                             if (collected == 24)
                             {
-                                ProcessPacket(buffer);
+                                ReadOnlySpan<byte> payload = new ReadOnlySpan<byte>(buffer, 0, 24);
+                                ProcessPacket(payload);
                                 collected = 0;
                             }
                         }
@@ -270,7 +279,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(ReadOnlySpan<byte> buffer)
         {
             try
             {
@@ -280,7 +289,7 @@ namespace Contrul_tester
                 for (int i = 0; i < 6; i++)
                 {
                     int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int raw = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
