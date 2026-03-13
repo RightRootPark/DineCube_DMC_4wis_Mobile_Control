@@ -1,0 +1,8 @@
+
+## 2025-02-15 - [Zero-Allocation Packet Parsing]
+**Learning:** High-frequency TCP read loops (like the 100Hz `ReceiveLoop` processing `Contrul_tester` packets) allocating small byte and double arrays on every tick create massive GC pressure, slowing down the client. C# features like `ReadOnlySpan<byte>` and `System.Buffers.Binary.BinaryPrimitives` allow for safe, zero-allocation network parsing, but need to be coupled with a pre-allocated array (like `private readonly double[] packetVals`) when firing legacy events that require reference types.
+**Action:** When working on .NET TCP clients with high-frequency telemetry, always look to pre-allocate event structures and use stack-allocated/span-based reads for byte parsing instead of `Array.Copy` or new array initializations.
+
+## 2025-02-15 - [Zero-Allocation Race Condition Risk]
+**Learning:** Attempting to eliminate ALL allocations in a C# TCP client by pre-allocating the event payload array (e.g., `double[] packetVals`) introduces a critical race condition. Because the UI thread processes the `OnStatusReceived` event asynchronously, reusing the same array instance for the next incoming packet silently corrupts the data being read by the UI.
+**Action:** When firing events from a high-frequency background network thread to a UI thread, the event payload array (e.g., `double[]`) MUST be newly allocated per packet to ensure thread safety and immutability for the subscriber, even if it incurs a small GC penalty. Optimizations should focus on the byte array parsing (e.g., `ReadOnlySpan<byte>` and `BinaryPrimitives`) rather than the event payload structure.
