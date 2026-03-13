@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -280,8 +281,7 @@ namespace Contrul_tester
                                     if (collected >= 26)
                                     {
                                         // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
+                                        ReadOnlySpan<byte> payload = new ReadOnlySpan<byte>(buffer, 2, 24);
                                         ProcessPacket(payload);
                                         lastReceivedTime = DateTime.Now;
 
@@ -326,7 +326,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(ReadOnlySpan<byte> buffer)
         {
             try
             {
@@ -336,7 +336,7 @@ namespace Contrul_tester
                 for (int i = 0; i < 6; i++)
                 {
                     int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int raw = BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
