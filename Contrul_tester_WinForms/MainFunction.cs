@@ -241,32 +241,35 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // Wait natively without polling DataAvailable to reduce latency jitter and CPU overhead
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read > 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
                         }
                     }
                     else
                     {
-                        await Task.Delay(10);
+                        // 0 bytes read implies disconnection
+                        OnLog?.Invoke("Server disconnected (0 bytes read).");
+                        Disconnect();
+                        break;
                     }
                 }
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 OnLog?.Invoke("Receive error: " + ex.Message);
+                 Disconnect();
             }
         }
 

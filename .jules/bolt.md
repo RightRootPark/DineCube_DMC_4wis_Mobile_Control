@@ -1,0 +1,3 @@
+## 2024-05-24 - NetworkStream.DataAvailable Causes Polling Jitter
+**Learning:** Checking `NetworkStream.DataAvailable` in a `Task.Delay(10)` loop inside a TCP receive loop introduces unnecessary latency jitter (up to the delay amount, e.g., 10ms) and wastes CPU cycles.
+**Action:** Always let `NetworkStream.ReadAsync` (or equivalent) wait natively for incoming data instead of implementing a custom polling mechanism using `DataAvailable`. Handle client disconnections by checking for a 0-byte read return value.
