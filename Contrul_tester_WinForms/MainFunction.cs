@@ -253,7 +253,9 @@ namespace Contrul_tester
 
                             if (collected == 24)
                             {
-                                ProcessPacket(buffer);
+                                // ⚡ Bolt: Passed a ReadOnlySpan slice directly from buffer.
+                                // Eliminates GC pressure in the high-frequency receive loop.
+                                ProcessPacket(new ReadOnlySpan<byte>(buffer, 0, 24));
                                 collected = 0;
                             }
                         }
@@ -270,7 +272,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(ReadOnlySpan<byte> buffer)
         {
             try
             {
@@ -280,7 +282,8 @@ namespace Contrul_tester
                 for (int i = 0; i < 6; i++)
                 {
                     int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    // ⚡ Bolt: Replaced manual bit-shifting with fast BinaryPrimitives parsing.
+                    int raw = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(buffer.Slice(idx));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
