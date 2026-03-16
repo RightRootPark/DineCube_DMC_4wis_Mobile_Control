@@ -1,0 +1,3 @@
+## 2024-05-24 - NetworkStream ReceiveLoop Busy-Wait Performance
+**Learning:** Checking `stream.DataAvailable` and sleeping with `await Task.Delay(10)` creates unnecessary artificial delays and jitter in network receive loops. In this C# codebase, this caused up to 10ms of extra latency for every packet.
+**Action:** Always await `stream.ReadAsync` directly. The OS handles waking up the thread immediately when data arrives, reducing CPU usage and eliminating the 10ms jitter entirely. Watch out for `read == 0` to properly handle graceful disconnections.
