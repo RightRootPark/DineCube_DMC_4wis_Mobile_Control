@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -21,6 +22,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource cts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -71,6 +73,7 @@ namespace Contrul_tester
             try
             {
                 client = new TcpClient();
+                cts = new CancellationTokenSource();
                 var connectTask = client.ConnectAsync(ip, port);
                 var timeoutTask = Task.Delay(3000);
 
@@ -102,6 +105,7 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            cts?.Cancel();
             try
             {
                 writer?.Close();
@@ -243,26 +247,37 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                    if (stream == null) break;
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
+                    // ⚡ Bolt Optimization:
+                    // Removing DataAvailable + Task.Delay(10) polling logic.
+                    // Directly awaiting ReadAsync eliminates busy-waiting CPU overhead
+                    // and reduces packet arrival latency (jitter) by letting the OS handle the wait.
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
+
+                    if (read == 0)
+                    {
+                        // Clean disconnect detection
+                        Disconnect();
+                        break;
+                    }
+
+                    if (read > 0)
+                    {
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Disconnected intentionally
             }
             catch (Exception ex)
             {
