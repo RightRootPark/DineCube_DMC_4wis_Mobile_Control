@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -28,6 +29,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource receiveCts;
         private DateTime lastPacketTime = DateTime.Now;
 
         // Control State
@@ -97,7 +99,8 @@ namespace Contrul_tester
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
-                _ = Task.Run(() => ReceiveLoop());
+                receiveCts = new CancellationTokenSource();
+                _ = Task.Run(() => ReceiveLoop(receiveCts.Token));
             }
             catch (Exception ex)
             {
@@ -109,9 +112,12 @@ namespace Contrul_tester
 
         public void Disconnect()
         {
+            if (!isConnected) return;
             isConnected = false;
+
             try
             {
+                receiveCts?.Cancel();
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -236,18 +242,26 @@ namespace Contrul_tester
             }
         }
 
-        private async void ReceiveLoop()
+        private async Task ReceiveLoop(CancellationToken token)
         {
             try
             {
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && !token.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        // Await directly without polling DataAvailable to eliminate ~10ms jitter
+                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected, token);
+
+                        if (read == 0)
+                        {
+                            // Graceful disconnect by server
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -314,15 +328,19 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal cancellation
             }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                // Handle unexpected disconnects
+            }
+            finally
+            {
+                Disconnect();
             }
         }
 
