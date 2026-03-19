@@ -1,0 +1,3 @@
+## 2024-05-24 - [Avoid DataAvailable Polling]
+**Learning:** Polling `NetworkStream.DataAvailable` coupled with `Task.Delay` in asynchronous receive loops introduces measurable packet arrival jitter and CPU overhead.
+**Action:** Always use direct asynchronous reading (`await stream.ReadAsync`) with a properly scoped `CancellationTokenSource` initialized on connection and canceled on disconnection. Handle 0-byte reads as clean disconnects.
