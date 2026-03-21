@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -333,10 +334,13 @@ namespace Contrul_tester
                 double[] vals = new double[5];
                 int err = 0;
 
+                ReadOnlySpan<byte> span = buffer;
+
                 for (int i = 0; i < 6; i++)
                 {
                     int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    // Bolt: Using BinaryPrimitives for faster, safer zero-allocation binary parsing
+                    int raw = BinaryPrimitives.ReadInt32BigEndian(span.Slice(idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
