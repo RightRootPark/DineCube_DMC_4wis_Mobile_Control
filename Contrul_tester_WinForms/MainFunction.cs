@@ -2,10 +2,18 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
 {
+    public enum DriveMode
+    {
+        FourWS,
+        Crab,
+        Pivot
+    }
+
     public class MainFunction
     {
         // Events for UI Updates
@@ -21,6 +29,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource cts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -86,6 +95,8 @@ namespace Contrul_tester
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
 
+                cts = new CancellationTokenSource();
+
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
@@ -102,6 +113,12 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            try
+            {
+                cts?.Cancel();
+            }
+            catch { }
+
             try
             {
                 writer?.Close();
@@ -240,33 +257,39 @@ namespace Contrul_tester
             {
                 byte[] buffer = new byte[24];
                 int collected = 0;
+                var token = cts.Token;
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, token);
+                        if (read == 0)
                         {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                            // 0 bytes means the server closed the connection gracefully.
+                            Disconnect();
+                            break;
+                        }
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Disconnected normally
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
