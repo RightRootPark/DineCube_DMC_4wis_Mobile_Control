@@ -1,0 +1,2 @@
+dotnet build Contrul_tester/Contrul_tester.csproj /p:EnableWindowsTargeting=true
+dotnet build Contrul_tester_WinForms/Contrul_tester_WinForms.csproj /p:EnableWindowsTargeting=true

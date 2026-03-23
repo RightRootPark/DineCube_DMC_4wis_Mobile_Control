@@ -2,10 +2,18 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
 {
+    public enum DriveMode
+    {
+        FourWS,
+        Crab,
+        Pivot
+    }
+
     public class MainFunction
     {
         // Events for UI Updates
@@ -19,6 +27,7 @@ namespace Contrul_tester
         private NetworkStream stream;
         private StreamWriter writer;
         private StreamReader reader; // Not strict usage but good to have
+        private CancellationTokenSource receiveCts;
         private bool isConnected = false;
         private DateTime lastReceivedTime;
 
@@ -86,10 +95,12 @@ namespace Contrul_tester
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
 
+                receiveCts = new CancellationTokenSource();
+
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
-                _ = Task.Run(() => ReceiveLoop());
+                _ = Task.Run(() => ReceiveLoop(receiveCts.Token));
             }
             catch (Exception ex)
             {
@@ -101,9 +112,14 @@ namespace Contrul_tester
 
         public void Disconnect()
         {
+            if (!isConnected) return;
             isConnected = false;
             try
             {
+                receiveCts?.Cancel();
+                receiveCts?.Dispose();
+                receiveCts = null;
+
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -234,18 +250,27 @@ namespace Contrul_tester
             }
         }
 
-        private async void ReceiveLoop()
+        private async void ReceiveLoop(CancellationToken token)
         {
             try
             {
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && !token.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        // ⚡ Bolt: Removed DataAvailable polling and Task.Delay(10) to reduce packet arrival jitter.
+                        // ReadAsync will efficiently wait for data to arrive without busy-waiting.
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, token);
+                        if (read == 0)
+                        {
+                            // ⚡ Bolt: Detect server disconnection cleanly.
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -258,15 +283,13 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
             }
+            catch (OperationCanceledException) { /* Expected on disconnect */ }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
