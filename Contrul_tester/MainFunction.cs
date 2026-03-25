@@ -333,10 +333,12 @@ namespace Contrul_tester
                 double[] vals = new double[5];
                 int err = 0;
 
+                // ⚡ Bolt Optimization: Using ReadOnlySpan<byte> and BinaryPrimitives
+                // for fast, memory-safe, zero-allocation binary parsing instead of manual bit-shifting.
+                ReadOnlySpan<byte> span = buffer;
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int raw = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(span.Slice(i * 4, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
