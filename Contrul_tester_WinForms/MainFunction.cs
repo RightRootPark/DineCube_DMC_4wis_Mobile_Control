@@ -21,6 +21,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private System.Threading.CancellationTokenSource cts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -70,6 +71,7 @@ namespace Contrul_tester
         {
             try
             {
+                cts = new System.Threading.CancellationTokenSource();
                 client = new TcpClient();
                 var connectTask = client.ConnectAsync(ip, port);
                 var timeoutTask = Task.Delay(3000);
@@ -104,6 +106,9 @@ namespace Contrul_tester
             isConnected = false;
             try
             {
+                cts?.Cancel();
+                cts?.Dispose();
+                cts = null;
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -243,9 +248,17 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        // ⚡ Bolt: Removed DataAvailable polling and Task.Delay(10) to eliminate 5-10ms packet jitter.
+                        // ReadAsync now efficiently yields the thread and resumes instantly when data arrives.
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
+                        if (read == 0)
+                        {
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -257,10 +270,6 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }
