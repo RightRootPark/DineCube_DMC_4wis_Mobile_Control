@@ -1,0 +1,3 @@
+## 2024-05-24 - Remove DataAvailable Polling
+**Learning:** The `ReceiveLoop` in both `Contrul_tester` and `Contrul_tester_WinForms` was using `DataAvailable` + `Task.Delay(10)` busy-waiting polling. This pattern introduced a 5-10ms artificial delay to packet processing because the thread yields even if data is about to arrive.
+**Action:** Replace `DataAvailable` polling by awaiting `ReadAsync` directly, which yields the thread appropriately and resumes instantly when data arrives. Crucially, a `CancellationTokenSource` must be used to abort the read when disconnecting cleanly, and `ReadAsync` returning 0 bytes must be handled as a server disconnection.
