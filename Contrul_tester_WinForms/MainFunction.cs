@@ -21,6 +21,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private System.Threading.CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -86,6 +87,8 @@ namespace Contrul_tester
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
 
+                receiveCts = new System.Threading.CancellationTokenSource();
+
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
@@ -102,6 +105,11 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+
+            try { receiveCts?.Cancel(); } catch { }
+            try { receiveCts?.Dispose(); } catch { }
+            receiveCts = null;
+
             try
             {
                 writer?.Close();
@@ -243,9 +251,17 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, receiveCts.Token);
+                        if (read == 0)
+                        {
+                            // Server disconnected
+                            OnLog?.Invoke("Server disconnected.");
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -258,15 +274,17 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Disconnected locally
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 OnLog?.Invoke("Receive error: " + ex.Message);
+                 Disconnect();
             }
         }
 
