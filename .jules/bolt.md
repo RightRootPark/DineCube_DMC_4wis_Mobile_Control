@@ -1,0 +1,3 @@
+## 2024-05-24 - Network Polling Anti-Pattern
+**Learning:** Polling `stream.DataAvailable` inside a `while` loop combined with `Task.Delay(10)` creates a significant, measurable performance bottleneck in TCP applications, causing a minimum of ~10ms latency overhead (packet jitter). This also results in an artificially high CPU wake-up frequency, specifically seen in this codebase's `Contrul_tester` and `Contrul_tester_WinForms` clients.
+**Action:** When implementing continuous `ReceiveLoop` loops over a `NetworkStream`, always prefer awaiting `stream.ReadAsync` directly with a properly managed `CancellationTokenSource`. Use `0`-byte reads from `ReadAsync` to detect server disconnects gracefully.
