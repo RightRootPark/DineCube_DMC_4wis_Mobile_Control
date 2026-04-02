@@ -3,9 +3,17 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
 
 namespace Contrul_tester
 {
+    public enum DriveMode
+    {
+        FourWS,
+        Crab,
+        Pivot
+    }
+
     public class MainFunction
     {
         // Events for UI Updates
@@ -21,6 +29,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource cts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -82,6 +91,7 @@ namespace Contrul_tester
 
                 stream = client.GetStream();
                 writer = new StreamWriter(stream, Encoding.ASCII);
+                cts = new CancellationTokenSource();
                 // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
@@ -104,6 +114,9 @@ namespace Contrul_tester
             isConnected = false;
             try
             {
+                cts?.Cancel();
+                cts?.Dispose();
+                cts = null;
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -243,9 +256,9 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
                         if (read > 0)
                         {
                             collected += read;
@@ -257,16 +270,18 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
+                        else
+                        {
+                            Disconnect();
+                            break;
+                        }
                     }
                 }
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
