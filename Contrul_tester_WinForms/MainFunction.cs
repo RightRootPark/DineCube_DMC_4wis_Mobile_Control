@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -20,6 +21,7 @@ namespace Contrul_tester
         private StreamWriter writer;
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
+        private CancellationTokenSource cts;
         private DateTime lastReceivedTime;
 
         // Control State
@@ -84,6 +86,7 @@ namespace Contrul_tester
                 writer = new StreamWriter(stream, Encoding.ASCII);
                 // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
+                cts = new CancellationTokenSource();
                 lastReceivedTime = DateTime.Now;
 
                 OnConnectionChanged?.Invoke(true);
@@ -104,6 +107,9 @@ namespace Contrul_tester
             isConnected = false;
             try
             {
+                cts?.Cancel();
+                cts?.Dispose();
+                cts = null;
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -240,12 +246,14 @@ namespace Contrul_tester
             {
                 byte[] buffer = new byte[24];
                 int collected = 0;
+                if (cts == null) return;
+                var token = cts.Token;
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, token);
                         if (read > 0)
                         {
                             collected += read;
@@ -257,16 +265,23 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
+                        else
+                        {
+                            // 0 bytes read means the client disconnected
+                            Disconnect();
+                            break;
+                        }
                     }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal exit when disconnected
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
