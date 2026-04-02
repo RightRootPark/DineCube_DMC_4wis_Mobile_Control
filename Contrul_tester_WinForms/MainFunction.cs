@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -21,6 +22,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource cts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -89,6 +91,7 @@ namespace Contrul_tester
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
+                cts = new CancellationTokenSource();
                 _ = Task.Run(() => ReceiveLoop());
             }
             catch (Exception ex)
@@ -102,6 +105,12 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            if (cts != null)
+            {
+                cts.Cancel();
+                cts.Dispose();
+                cts = null;
+            }
             try
             {
                 writer?.Close();
@@ -241,11 +250,19 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
+                // ⚡ Bolt Optimization: Removed busy-wait polling loop (stream.DataAvailable + Task.Delay)
+                // Awaiting ReadAsync directly eliminates CPU spin cycles and reduces packet jitter
+                // by relying on underlying OS async I/O completion rather than manual 10ms polling.
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null && cts != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
+                        if (read == 0)
+                        {
+                            Disconnect();
+                            break;
+                        }
                         if (read > 0)
                         {
                             collected += read;
@@ -258,11 +275,11 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when disconnecting
             }
             catch (Exception ex)
             {
