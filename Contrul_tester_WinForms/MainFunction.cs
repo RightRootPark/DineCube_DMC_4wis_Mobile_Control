@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -21,6 +22,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource cts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -70,6 +72,7 @@ namespace Contrul_tester
         {
             try
             {
+                cts = new CancellationTokenSource();
                 client = new TcpClient();
                 var connectTask = client.ConnectAsync(ip, port);
                 var timeoutTask = Task.Delay(3000);
@@ -102,6 +105,7 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            cts?.Cancel();
             try
             {
                 writer?.Close();
@@ -243,30 +247,39 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt Performance Optimization:
+                    // Removed `stream.DataAvailable` polling + `Task.Delay(10)`.
+                    // Awaiting ReadAsync directly eliminates 10ms artificial latency/jitter per loop
+                    // and drastically reduces idle CPU usage caused by busy-waiting loops.
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                        // 0 bytes read means the server gracefully closed the connection
+                        Disconnect();
+                        break;
+                    }
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
+                    if (read > 0)
+                    {
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal exit when disconnected gracefully
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
