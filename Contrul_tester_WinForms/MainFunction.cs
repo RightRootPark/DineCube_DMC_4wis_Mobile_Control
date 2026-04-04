@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -21,6 +22,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -85,6 +87,7 @@ namespace Contrul_tester
                 // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
+                receiveCts = new CancellationTokenSource();
 
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
@@ -102,6 +105,14 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            try
+            {
+                receiveCts?.Cancel();
+                receiveCts?.Dispose();
+                receiveCts = null;
+            }
+            catch { }
+
             try
             {
                 writer?.Close();
@@ -243,9 +254,11 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    var cts = receiveCts;
+                    if (stream != null && cts != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        // ⚡ Bolt: ReadAsync directly without checking DataAvailable and polling, reducing jitter
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
                         if (read > 0)
                         {
                             collected += read;
@@ -257,16 +270,33 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
+                        else
+                        {
+                            break;
+                        }
                     }
                     else
                     {
-                        await Task.Delay(10);
+                        break;
                     }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Graceful cancellation
+            }
+            catch (IOException)
+            {
+                // Disconnected
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+            }
+
+            if (isConnected)
+            {
+                Disconnect();
             }
         }
 
