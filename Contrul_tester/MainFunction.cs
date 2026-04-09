@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
 
 namespace Contrul_tester
 {
@@ -29,6 +30,7 @@ namespace Contrul_tester
         private bool isConnected = false;
         private DateTime lastReceivedTime;
         private DateTime lastPacketTime = DateTime.Now;
+        private CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -92,6 +94,7 @@ namespace Contrul_tester
                 writer = new StreamWriter(stream, Encoding.ASCII);
                 // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
+                receiveCts = new CancellationTokenSource();
                 lastReceivedTime = DateTime.Now;
 
                 OnConnectionChanged?.Invoke(true);
@@ -110,6 +113,7 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            receiveCts?.Cancel();
             try
             {
                 writer?.Close();
@@ -242,12 +246,13 @@ namespace Contrul_tester
             {
                 byte[] buffer = new byte[1024];
                 int collected = 0;
+                var cts = receiveCts;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && cts != null && !cts.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected, cts.Token);
                         if (read > 0)
                         {
                             collected += read;
@@ -280,9 +285,7 @@ namespace Contrul_tester
                                     if (collected >= 26)
                                     {
                                         // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
+                                        ProcessPacket(buffer, 2);
                                         lastReceivedTime = DateTime.Now;
 
                                         // Shift remaining
@@ -313,10 +316,10 @@ namespace Contrul_tester
                                 }
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
+                        else
+                        {
+                            break; // Graceful disconnect
+                        }
                     }
                 }
             }
@@ -326,7 +329,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset)
         {
             try
             {
@@ -335,7 +338,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
+                    int idx = offset + (i * 4);
                     int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
 
                     if (i < 5) vals[i] = raw / 100.0;

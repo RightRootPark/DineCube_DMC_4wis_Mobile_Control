@@ -2,10 +2,18 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
 {
+    public enum DriveMode
+    {
+        FourWS,
+        Crab,
+        Pivot
+    }
+
     public class MainFunction
     {
         // Events for UI Updates
@@ -21,6 +29,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -84,6 +93,7 @@ namespace Contrul_tester
                 writer = new StreamWriter(stream, Encoding.ASCII);
                 // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
+                receiveCts = new CancellationTokenSource();
                 lastReceivedTime = DateTime.Now;
 
                 OnConnectionChanged?.Invoke(true);
@@ -102,6 +112,7 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            receiveCts?.Cancel();
             try
             {
                 writer?.Close();
@@ -240,12 +251,13 @@ namespace Contrul_tester
             {
                 byte[] buffer = new byte[24];
                 int collected = 0;
+                var cts = receiveCts;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && cts != null && !cts.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
                         if (read > 0)
                         {
                             collected += read;
@@ -253,14 +265,14 @@ namespace Contrul_tester
 
                             if (collected == 24)
                             {
-                                ProcessPacket(buffer);
+                                ProcessPacket(buffer, 0);
                                 collected = 0;
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
+                        else
+                        {
+                            break; // Graceful disconnect
+                        }
                     }
                 }
             }
@@ -270,7 +282,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset)
         {
             try
             {
@@ -279,7 +291,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
+                    int idx = offset + (i * 4);
                     int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
 
                     if (i < 5) vals[i] = raw / 100.0;
