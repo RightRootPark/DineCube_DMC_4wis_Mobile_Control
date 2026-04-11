@@ -280,9 +280,9 @@ namespace Contrul_tester
                                     if (collected >= 26)
                                     {
                                         // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
+                                        // ⚡ Bolt: Zero-allocation optimization - pass buffer with offset
+                                        // Prevents allocating a new 24-byte array on every packet
+                                        ProcessPacket(buffer, 2);
                                         lastReceivedTime = DateTime.Now;
 
                                         // Shift remaining
@@ -326,7 +326,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset)
         {
             try
             {
@@ -335,7 +335,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
+                    int idx = offset + i * 4;
                     int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
 
                     if (i < 5) vals[i] = raw / 100.0;
