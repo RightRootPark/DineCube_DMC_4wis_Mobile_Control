@@ -21,6 +21,7 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private System.Threading.CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -89,6 +90,7 @@ namespace Contrul_tester
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
+                receiveCts = new System.Threading.CancellationTokenSource();
                 _ = Task.Run(() => ReceiveLoop());
             }
             catch (Exception ex)
@@ -102,8 +104,10 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            var cts = receiveCts;
             try
             {
+                cts?.Cancel();
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -243,24 +247,36 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                    var cts = receiveCts;
+                    if (cts == null) break;
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    int read;
+                    try
                     {
-                        await Task.Delay(10);
+                        read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        break;
+                    }
+
+                    if (read == 0)
+                    {
+                        Disconnect();
+                        break;
+                    }
+
+                    collected += read;
+                    lastReceivedTime = DateTime.Now;
+
+                    if (collected == 24)
+                    {
+                        ProcessPacket(buffer);
+                        collected = 0;
                     }
                 }
             }
