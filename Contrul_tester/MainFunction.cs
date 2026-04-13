@@ -27,6 +27,7 @@ namespace Contrul_tester
         private StreamWriter writer;
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
+        private System.Threading.CancellationTokenSource receiveCts;
         private DateTime lastReceivedTime;
         private DateTime lastPacketTime = DateTime.Now;
 
@@ -92,6 +93,7 @@ namespace Contrul_tester
                 writer = new StreamWriter(stream, Encoding.ASCII);
                 // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
+                receiveCts = new System.Threading.CancellationTokenSource();
                 lastReceivedTime = DateTime.Now;
 
                 OnConnectionChanged?.Invoke(true);
@@ -110,6 +112,7 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            receiveCts?.Cancel();
             try
             {
                 writer?.Close();
@@ -238,16 +241,18 @@ namespace Contrul_tester
 
         private async void ReceiveLoop()
         {
+            var cts = receiveCts; // Capture locally to prevent null reference race conditions
             try
             {
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && cts != null && !cts.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        // ⚡ Bolt: Use direct ReadAsync instead of polling DataAvailable + Task.Delay to reduce packet jitter.
+                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected, cts.Token);
                         if (read > 0)
                         {
                             collected += read;
@@ -313,16 +318,31 @@ namespace Contrul_tester
                                 }
                             }
                         }
+                        else
+                        {
+                            // 0 bytes read indicates the connection was closed by the server
+                            Disconnect();
+                            break;
+                        }
                     }
                     else
                     {
-                        await Task.Delay(10);
+                        break;
                     }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal disconnect cancellation
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+            }
+            finally
+            {
+                // We do NOT dispose the cts here because it may cause ObjectDisposedException
+                // if there are concurrent reads still attempting to use it during Disconnect().
             }
         }
 
