@@ -1,0 +1,4 @@
+
+## 2024-04-13 - Safely handling CancellationTokens in Receive Loops
+**Learning:** When adding a CancellationTokenSource to a continuous ReceiveLoop that can be concurrently cancelled via a Disconnect() method, directly accessing and disposing the CTS in the `finally` block creates a race condition that leads to `ObjectDisposedException`. Furthermore, polling `stream.DataAvailable` inside a `while` loop combined with `Task.Delay(10)` creates artificial latency and jitter in packet reception.
+**Action:** Always capture the class-level CTS locally within the `ReceiveLoop` before the while condition (`var cts = receiveCts;`) to prevent null reference issues. Use `cts.Token` in the `ReadAsync` call directly instead of polling `DataAvailable`. Avoid disposing the CTS immediately inside the loop's `finally` block to allow concurrent read tasks to fail gracefully.
