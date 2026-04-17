@@ -241,26 +241,29 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
+                // ⚡ Bolt Optimization: Use direct await stream.ReadAsync() instead of polling stream.DataAvailable with Task.Delay
+                // This eliminates ~5ms artificial polling jitter and leverages asynchronous I/O natively.
+                // A 0-byte return indicates connection closed by peer.
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                    if (stream == null) break;
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+
+                    if (read == 0)
                     {
-                        await Task.Delay(10);
+                        // 0 bytes read indicates graceful disconnection
+                        Disconnect();
+                        break;
+                    }
+
+                    collected += read;
+                    lastReceivedTime = DateTime.Now;
+
+                    if (collected == 24)
+                    {
+                        ProcessPacket(buffer);
+                        collected = 0;
                     }
                 }
             }
