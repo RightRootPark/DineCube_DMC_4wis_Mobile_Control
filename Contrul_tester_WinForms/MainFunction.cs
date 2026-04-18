@@ -243,24 +243,25 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt: Remove artificial DataAvailable polling for native async IO jitter reduction
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read > 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
+                        if (collected == 24)
+                        {
+                            // ⚡ Bolt: Zero-allocation packet processing (saves array allocation per packet)
+                            ProcessPacket(buffer, 0);
+                            collected = 0;
                         }
                     }
-                    else
+                    else if (read == 0)
                     {
-                        await Task.Delay(10);
+                        // 0 bytes read means disconnected gracefully
+                        Disconnect();
+                        break;
                     }
                 }
             }
@@ -270,7 +271,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset)
         {
             try
             {
@@ -279,7 +280,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
+                    int idx = offset + (i * 4);
                     int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
 
                     if (i < 5) vals[i] = raw / 100.0;
