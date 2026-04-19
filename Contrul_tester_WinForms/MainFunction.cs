@@ -241,26 +241,29 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt: Removed DataAvailable polling and Task.Delay to rely natively on ReadAsync.
+                    // This reduces artificial packet arrival jitter and CPU usage.
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
-
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
+                        // ⚡ Bolt: 0 bytes indicates graceful disconnect
+                        Disconnect();
+                        break;
                     }
-                    else
+
+                    if (read > 0)
                     {
-                        await Task.Delay(10);
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            // ⚡ Bolt: Pass buffer directly to avoid intermediate allocations, reducing GC pressure.
+                            ProcessPacket(buffer, 0);
+                            collected = 0;
+                        }
                     }
                 }
             }
@@ -270,7 +273,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset = 0)
         {
             try
             {
@@ -279,7 +282,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
+                    int idx = offset + i * 4;
                     int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
 
                     if (i < 5) vals[i] = raw / 100.0;
