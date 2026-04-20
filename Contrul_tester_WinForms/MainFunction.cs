@@ -241,36 +241,42 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt: Removed DataAvailable polling to eliminate artificial jitter and rely purely on async IO
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
-
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
+                        // ⚡ Bolt: 0-byte read indicates socket was closed remotely
+                        break;
                     }
-                    else
+
+                    collected += read;
+                    lastReceivedTime = DateTime.Now;
+
+                    if (collected == 24)
                     {
-                        await Task.Delay(10);
+                        // ⚡ Bolt: Pass buffer and offset directly
+                        ProcessPacket(buffer, 0);
+                        collected = 0;
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                  // Handle disconnect primarily
             }
+            finally
+            {
+                // Disconnect cleanly if loop exits
+                if (isConnected)
+                {
+                    _ = Task.Run(() => Disconnect());
+                }
+            }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset)
         {
             try
             {
@@ -279,7 +285,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
+                    int idx = offset + i * 4;
                     int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
 
                     if (i < 5) vals[i] = raw / 100.0;
