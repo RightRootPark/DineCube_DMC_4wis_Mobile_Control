@@ -243,7 +243,9 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt: Removed DataAvailable polling. Using ReadAsync natively blocks until data is available,
+                    // reducing CPU usage and eliminating artificial jitter (up to 10ms) from Task.Delay.
+                    if (stream != null)
                     {
                         int read = await stream.ReadAsync(buffer, collected, 24 - collected);
                         if (read > 0)
@@ -257,16 +259,23 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
+                        else
+                        {
+                            // 0 bytes read indicates the server closed the connection.
+                            Disconnect();
+                            break;
+                        }
                     }
                     else
                     {
-                        await Task.Delay(10);
+                        break;
                     }
                 }
             }
             catch (Exception ex)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
