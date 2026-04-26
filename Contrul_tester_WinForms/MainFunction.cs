@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -21,10 +22,11 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
-        
+
         // Input State
         private bool isForward = false;
         private bool isBackward = false;
@@ -86,6 +88,8 @@ namespace Contrul_tester
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
 
+                receiveCts = new CancellationTokenSource();
+
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
@@ -104,6 +108,10 @@ namespace Contrul_tester
             isConnected = false;
             try
             {
+                receiveCts?.Cancel();
+                receiveCts?.Dispose();
+                receiveCts = null;
+
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -236,37 +244,45 @@ namespace Contrul_tester
 
         private async void ReceiveLoop()
         {
+            var cts = receiveCts;
             try
             {
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // Directly await ReadAsync; block natively instead of polling DataAvailable with Task.Delay
+                    // ⚡ Bolt: Removes up to 10ms jitter per packet and relies natively on async I/O completion.
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
-
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
+                        // 0 bytes read typically indicates graceful closure from server
+                        Disconnect();
+                        break;
                     }
-                    else
+
+                    if (read > 0)
                     {
-                        await Task.Delay(10);
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
+                        }
                     }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                // Expected when disconnecting
+            }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                // Handle disconnect primarily
+                Disconnect();
             }
         }
 
