@@ -21,10 +21,11 @@ namespace Contrul_tester
         private StreamReader reader; // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
+        private System.Threading.CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
-        
+
         // Input State
         private bool isForward = false;
         private bool isBackward = false;
@@ -85,6 +86,7 @@ namespace Contrul_tester
                 // reader = new StreamReader(stream, Encoding.ASCII); // Not strictly used in binary read
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
+                receiveCts = new System.Threading.CancellationTokenSource();
 
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
@@ -104,6 +106,9 @@ namespace Contrul_tester
             isConnected = false;
             try
             {
+                receiveCts?.Cancel();
+                receiveCts?.Dispose();
+                receiveCts = null;
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -240,12 +245,20 @@ namespace Contrul_tester
             {
                 byte[] buffer = new byte[24];
                 int collected = 0;
+                var cts = receiveCts; // Capture to avoid null reference if Disconnect is called
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && cts != null && !cts.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        int read = await stream.ReadAsync(buffer, collected, 24 - collected, cts.Token);
+                        if (read == 0)
+                        {
+                            // 0 bytes read means the server gracefully closed the connection
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -258,15 +271,15 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when canceling cts during disconnect
             }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                // Handle disconnect primarily
             }
         }
 
