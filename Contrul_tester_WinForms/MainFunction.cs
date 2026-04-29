@@ -253,7 +253,7 @@ namespace Contrul_tester
 
                             if (collected == 24)
                             {
-                                ProcessPacket(buffer);
+                                ProcessPacket(buffer, 0);
                                 collected = 0;
                             }
                         }
@@ -270,7 +270,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset = 0)
         {
             try
             {
@@ -279,7 +279,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
+                    int idx = offset + i * 4;
                     int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
 
                     if (i < 5) vals[i] = raw / 100.0;
