@@ -1,0 +1,3 @@
+## 2024-05-24 - Zero Allocation Bounds in WPF Event Bindings
+**Learning:** While network writing (e.g., `SendPacket`) can be optimized to use `ReadOnlyMemory<byte>` or `Span<char>`, full zero-allocation optimizations are constrained by UI events like `OnPacketSent` and `OnStatusReceived`, which require allocating `string` and `double[]` arrays to pass data to XAML codebehinds.
+**Action:** When optimizing network pipelines tightly coupled to UI events in this codebase, prioritize reducing allocations *before* the event boundary (e.g., passing offset indices when slicing packets) rather than trying to modify the event signatures, which would necessitate risky architectural changes.
