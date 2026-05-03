@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -25,7 +26,9 @@ namespace Contrul_tester
         private TcpClient client;
         private NetworkStream stream;
         private StreamWriter writer;
-        private StreamReader reader; // Not strict usage but good to have
+        private StreamReader reader;
+        private CancellationTokenSource receiveCts;
+ // Not strict usage but good to have
         private bool isConnected = false;
         private DateTime lastReceivedTime;
         private DateTime lastPacketTime = DateTime.Now;
@@ -97,6 +100,7 @@ namespace Contrul_tester
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
+                receiveCts = new CancellationTokenSource();
                 _ = Task.Run(() => ReceiveLoop());
             }
             catch (Exception ex)
@@ -112,6 +116,10 @@ namespace Contrul_tester
             isConnected = false;
             try
             {
+                receiveCts?.Cancel();
+                receiveCts?.Dispose();
+                receiveCts = null;
+
                 writer?.Close();
                 stream?.Close();
                 client?.Close();
@@ -238,91 +246,98 @@ namespace Contrul_tester
 
         private async void ReceiveLoop()
         {
+            // Bolt: Capture local CTS to prevent ObjectDisposedException if Disconnect is called mid-loop
+            var cts = receiveCts;
+            if (cts == null) return;
+
             try
             {
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && !cts.Token.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // Bolt: Removed DataAvailable polling and Task.Delay(10) to eliminate jitter
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected, cts.Token);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
+                        // Server disconnected gracefully
+                        Disconnect();
+                        break;
+                    }
+
+                    collected += read;
+
+                    // Process multiple packets
+                    while (collected >= 26) // Header(2) + Data(24) = 26
+                    {
+                        // Scan for Header 0xFE, 0xFE
+                        int headerIdx = -1;
+                        for (int i = 0; i < collected - 1; i++)
                         {
-                            collected += read;
-                            
-                            // Process multiple packets
-                            while (collected >= 26) // Header(2) + Data(24) = 26
+                            if (buffer[i] == 0xFE && buffer[i+1] == 0xFE)
                             {
-                                // Scan for Header 0xFE, 0xFE
-                                int headerIdx = -1;
-                                for (int i = 0; i < collected - 1; i++)
+                                headerIdx = i;
+                                break;
+                            }
+                        }
+
+                        if (headerIdx >= 0)
+                        {
+                            // If header is not at start, discard garbage before it
+                            if (headerIdx > 0)
+                            {
+                                Array.Copy(buffer, headerIdx, buffer, 0, collected - headerIdx);
+                                collected -= headerIdx;
+                                continue; // Restart scan from new 0
+                            }
+
+                            // Header is at 0. Check if we have full packet
+                            if (collected >= 26)
+                            {
+                                // Extract Data
+                                byte[] payload = new byte[24];
+                                Array.Copy(buffer, 2, payload, 0, 24);
+                                ProcessPacket(payload);
+                                lastReceivedTime = DateTime.Now;
+
+                                // Shift remaining
+                                int remaining = collected - 26;
+                                if (remaining > 0) Array.Copy(buffer, 26, buffer, 0, remaining);
+                                collected = remaining;
+                            }
+                        }
+                        else
+                        {
+                            // No header found in entire scan area?
+                            // Keep last byte just in case it's first part of header (0xFE)
+                            // Discard rest
+                            if(collected > 0)
+                            {
+                                byte last = buffer[collected - 1];
+                                if (last == 0xFE)
                                 {
-                                    if (buffer[i] == 0xFE && buffer[i+1] == 0xFE)
-                                    {
-                                        headerIdx = i;
-                                        break;
-                                    }
-                                }
-
-                                if (headerIdx >= 0)
-                                {
-                                    // If header is not at start, discard garbage before it
-                                    if (headerIdx > 0)
-                                    {
-                                        Array.Copy(buffer, headerIdx, buffer, 0, collected - headerIdx);
-                                        collected -= headerIdx;
-                                        continue; // Restart scan from new 0
-                                    }
-
-                                    // Header is at 0. Check if we have full packet
-                                    if (collected >= 26)
-                                    {
-                                        // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
-                                        lastReceivedTime = DateTime.Now;
-
-                                        // Shift remaining
-                                        int remaining = collected - 26;
-                                        if (remaining > 0) Array.Copy(buffer, 26, buffer, 0, remaining);
-                                        collected = remaining;
-                                    }
+                                    buffer[0] = 0xFE;
+                                    collected = 1;
                                 }
                                 else
                                 {
-                                    // No header found in entire scan area?
-                                    // Keep last byte just in case it's first part of header (0xFE)
-                                    // Discard rest
-                                    if(collected > 0)
-                                    {
-                                        byte last = buffer[collected - 1];
-                                        if (last == 0xFE)
-                                        {
-                                            buffer[0] = 0xFE;
-                                            collected = 1;
-                                        }
-                                        else
-                                        {
-                                            collected = 0;
-                                        }
-                                    }
-                                    break; // Need more data
+                                    collected = 0;
                                 }
                             }
+                            break; // Need more data
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }
-            catch (Exception ex)
+            catch (OperationCanceledException)
+            {
+                // Expected during disconnect
+            }
+            catch (Exception)
             {
                  // Handle disconnect primarily
+                 Disconnect();
             }
         }
 
