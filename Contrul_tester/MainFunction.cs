@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -29,6 +30,7 @@ namespace Contrul_tester
         private bool isConnected = false;
         private DateTime lastReceivedTime;
         private DateTime lastPacketTime = DateTime.Now;
+        private CancellationTokenSource receiveCts;
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
@@ -78,6 +80,7 @@ namespace Contrul_tester
         {
             try
             {
+                receiveCts = new CancellationTokenSource();
                 client = new TcpClient();
                 var connectTask = client.ConnectAsync(ip, port);
                 var timeoutTask = Task.Delay(3000);
@@ -110,6 +113,14 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            try
+            {
+                receiveCts?.Cancel();
+                receiveCts?.Dispose();
+                receiveCts = null;
+            }
+            catch { }
+
             try
             {
                 writer?.Close();
@@ -242,12 +253,19 @@ namespace Contrul_tester
             {
                 byte[] buffer = new byte[1024];
                 int collected = 0;
+                var cts = receiveCts;
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected, cts.Token);
+                        if (read == 0)
+                        {
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -313,10 +331,6 @@ namespace Contrul_tester
                                 }
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }
