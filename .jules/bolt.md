@@ -1,0 +1,3 @@
+## 2024-05-24 - Race Condition during Disconnect via CancellationTokenSource
+**Learning:** In C#, replacing `stream.DataAvailable` polling loops with `await stream.ReadAsync(..., cts.Token)` can create subtle race conditions. If `stream` evaluates to null on disconnect but the enclosing loop conditions are met and no `await` yields execution (e.g., if the `else` block containing `Task.Delay` is removed entirely), a thread-locking infinite loop can occur.
+**Action:** When migrating `DataAvailable` polling loops to `await ReadAsync(...)` over a network stream, always ensure that if `stream` evaluates to null, the loop either yields or breaks gracefully to prevent spinning synchronously.
