@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Contrul_tester
@@ -26,6 +27,7 @@ namespace Contrul_tester
         private NetworkStream stream;
         private StreamWriter writer;
         private StreamReader reader; // Not strict usage but good to have
+        private CancellationTokenSource receiveCts;
         private bool isConnected = false;
         private DateTime lastReceivedTime;
         private DateTime lastPacketTime = DateTime.Now;
@@ -94,6 +96,9 @@ namespace Contrul_tester
                 isConnected = true;
                 lastReceivedTime = DateTime.Now;
 
+                receiveCts?.Cancel();
+                receiveCts = new CancellationTokenSource();
+
                 OnConnectionChanged?.Invoke(true);
                 OnLog?.Invoke("Connected to " + ip);
 
@@ -110,6 +115,7 @@ namespace Contrul_tester
         public void Disconnect()
         {
             isConnected = false;
+            receiveCts?.Cancel();
             try
             {
                 writer?.Close();
@@ -238,16 +244,19 @@ namespace Contrul_tester
 
         private async void ReceiveLoop()
         {
+            var cts = receiveCts;
             try
             {
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                // ⚡ Bolt Optimization: Replaced polling (DataAvailable + Delay) with true async awaiting via CancellationToken.
+                // Impact: Eliminates ~10ms artificial latency per packet and reduces CPU overhead from tight looping.
+                while (isConnected && client != null && client.Connected && !cts.IsCancellationRequested)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected, cts.Token);
                         if (read > 0)
                         {
                             collected += read;
@@ -313,6 +322,12 @@ namespace Contrul_tester
                                 }
                             }
                         }
+                        else
+                        {
+                            // 0 bytes read means disconnected
+                            Disconnect();
+                            break;
+                        }
                     }
                     else
                     {
@@ -320,9 +335,13 @@ namespace Contrul_tester
                     }
                 }
             }
-            catch (Exception ex)
+            catch (OperationCanceledException)
             {
-                 // Handle disconnect primarily
+                // Expected on disconnect
+            }
+            catch (Exception)
+            {
+                Disconnect();
             }
         }
 
