@@ -1,0 +1,3 @@
+## 2024-05-22 - Zero-Allocation Binary Parsing in C# Receive Loops
+**Learning:** `Array.Copy` and manual array instantiations (like `byte[] payload = new byte[24];`) within high-frequency TCP receive loops (100Hz) create significant GC pressure. Using `BinaryPrimitives.ReadInt32BigEndian` with a `ReadOnlySpan<byte>` over an offset in the existing buffer completely eliminates this allocation safely without disrupting existing logic.
+**Action:** When optimizing .NET network streams, pass the main buffer with an integer offset to processing methods instead of slicing arrays, and use `System.Buffers.Binary` for bit-level conversions.
