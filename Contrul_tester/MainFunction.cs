@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using System.Buffers.Binary;
 
 namespace Contrul_tester
 {
@@ -243,14 +244,19 @@ namespace Contrul_tester
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    var currentStream = stream;
+                    if (currentStream == null) break;
+
+                    int read = await currentStream.ReadAsync(buffer, collected, buffer.Length - collected);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
+                        Disconnect();
+                        break;
+                    }
+
+                    collected += read;
                             
                             // Process multiple packets
                             while (collected >= 26) // Header(2) + Data(24) = 26
@@ -280,9 +286,7 @@ namespace Contrul_tester
                                     if (collected >= 26)
                                     {
                                         // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
+                                        ProcessPacket(buffer, 2);
                                         lastReceivedTime = DateTime.Now;
 
                                         // Shift remaining
@@ -312,21 +316,15 @@ namespace Contrul_tester
                                     break; // Need more data
                                 }
                             }
-                        }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                 // Handle disconnect primarily
+                Disconnect();
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset = 0)
         {
             try
             {
@@ -335,8 +333,8 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int idx = offset + (i * 4);
+                    int raw = BinaryPrimitives.ReadInt32BigEndian(new ReadOnlySpan<byte>(buffer, idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;

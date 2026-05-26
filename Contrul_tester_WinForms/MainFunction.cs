@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using System.Buffers.Binary;
 
 namespace Contrul_tester
 {
@@ -241,36 +242,35 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                    var currentStream = stream;
+                    if (currentStream == null) break;
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    int read = await currentStream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read == 0)
                     {
-                        await Task.Delay(10);
+                        Disconnect();
+                        break;
+                    }
+
+                    collected += read;
+                    lastReceivedTime = DateTime.Now;
+
+                    if (collected == 24)
+                    {
+                        ProcessPacket(buffer);
+                        collected = 0;
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                 // Handle disconnect primarily
+                Disconnect();
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset = 0)
         {
             try
             {
@@ -279,8 +279,8 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int idx = offset + (i * 4);
+                    int raw = BinaryPrimitives.ReadInt32BigEndian(new ReadOnlySpan<byte>(buffer, idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
