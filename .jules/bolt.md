@@ -1,0 +1,3 @@
+## 2024-05-24 - Network Protocol Array Allocations
+**Learning:** The continuous allocation of `byte[]` arrays for every parsed packet causes severe GC pressure in the client's high-frequency loop. The `System.Buffers.Binary` namespace (`BinaryPrimitives.ReadInt32BigEndian`) combined with `ReadOnlySpan<byte>` allows reading offset unaligned big-endian structs seamlessly without the need for manual bit-shifting or `Array.Copy`.
+**Action:** When working on packet decoders or frequent binary deserialization in .NET, prefer passing the underlying array and an `int offset` (using spans and binary primitives) rather than copying data into a new byte array.
