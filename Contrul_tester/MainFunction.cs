@@ -245,9 +245,16 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
+                        // ⚡ Bolt: Replaced stream.DataAvailable + Task.Delay(10) polling with direct await
+                        // This eliminates ~10ms artificial delay loops and reduces CPU overhead
                         int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        if (read == 0)
+                        {
+                            Disconnect();
+                            break;
+                        }
                         if (read > 0)
                         {
                             collected += read;
@@ -313,10 +320,6 @@ namespace Contrul_tester
                                 }
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }
