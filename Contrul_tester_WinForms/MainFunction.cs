@@ -243,9 +243,18 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
+                        // Performance optimization: Avoid DataAvailable polling and Task.Delay.
+                        // Direct ReadAsync blocks efficiently, reducing CPU overhead and packet jitter.
                         int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+
+                        if (read == 0)
+                        {
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -257,10 +266,6 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }
