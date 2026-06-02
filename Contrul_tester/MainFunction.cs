@@ -243,14 +243,15 @@ namespace Contrul_tester
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
+                        Disconnect();
+                        break;
+                    }
+                    collected += read;
                             
                             // Process multiple packets
                             while (collected >= 26) // Header(2) + Data(24) = 26
@@ -312,12 +313,6 @@ namespace Contrul_tester
                                     break; // Need more data
                                 }
                             }
-                        }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
             }
             catch (Exception ex)
