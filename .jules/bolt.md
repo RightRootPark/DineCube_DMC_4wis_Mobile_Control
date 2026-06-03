@@ -1,0 +1,3 @@
+## 2024-05-24 - Network ReceiveLoop Optimization
+**Learning:** In C# network programming with `TcpClient.GetStream()`, polling `stream.DataAvailable` coupled with `Task.Delay(10)` introduces significant artificial latency (~10ms jitter) and unnecessary CPU cycles.
+**Action:** Always use direct asynchronous reading (`await stream.ReadAsync(...)`) which yields back to the thread pool until data arrives, eliminating polling overhead and reducing packet arrival jitter drastically. Also, avoid unnecessary per-packet byte array allocations (`new byte[24]`, `Array.Copy`) by passing buffer offsets directly to processing methods.
