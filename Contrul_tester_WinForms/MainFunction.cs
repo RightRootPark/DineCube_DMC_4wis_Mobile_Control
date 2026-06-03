@@ -243,8 +243,10 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
+                        // ⚡ Bolt Optimization: Use direct ReadAsync instead of polling DataAvailable + Task.Delay
+                        // This eliminates ~10ms of packet arrival jitter.
                         int read = await stream.ReadAsync(buffer, collected, 24 - collected);
                         if (read > 0)
                         {
@@ -257,10 +259,14 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
+                        else
+                        {
+                            break; // 0 bytes read indicates graceful disconnect
+                        }
                     }
                     else
                     {
-                        await Task.Delay(10);
+                        break;
                     }
                 }
             }
