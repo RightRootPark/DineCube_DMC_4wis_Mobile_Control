@@ -243,16 +243,18 @@ namespace Contrul_tester
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                // ⚡ Bolt: Removed stream.DataAvailable polling and Task.Delay.
+                // Awaiting ReadAsync directly eliminates ~5ms of artificial jitter and reduces CPU overhead.
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                    if (read == 0) break; // Graceful server disconnect
+
+                    if (read > 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            
-                            // Process multiple packets
+                        collected += read;
+
+                        // Process multiple packets
                             while (collected >= 26) // Header(2) + Data(24) = 26
                             {
                                 // Scan for Header 0xFE, 0xFE
@@ -295,28 +297,23 @@ namespace Contrul_tester
                                 {
                                     // No header found in entire scan area?
                                     // Keep last byte just in case it's first part of header (0xFE)
-                                    // Discard rest
-                                    if(collected > 0)
+                                // Discard rest
+                                if(collected > 0)
+                                {
+                                    byte last = buffer[collected - 1];
+                                    if (last == 0xFE)
                                     {
-                                        byte last = buffer[collected - 1];
-                                        if (last == 0xFE)
-                                        {
-                                            buffer[0] = 0xFE;
-                                            collected = 1;
-                                        }
-                                        else
-                                        {
-                                            collected = 0;
-                                        }
+                                        buffer[0] = 0xFE;
+                                        collected = 1;
                                     }
-                                    break; // Need more data
+                                    else
+                                    {
+                                        collected = 0;
+                                    }
                                 }
+                                break; // Need more data
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }

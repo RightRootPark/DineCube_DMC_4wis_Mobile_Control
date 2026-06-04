@@ -241,26 +241,23 @@ namespace Contrul_tester
                 byte[] buffer = new byte[24];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                // ⚡ Bolt: Removed stream.DataAvailable polling and Task.Delay.
+                // Awaiting ReadAsync directly eliminates ~5ms of artificial jitter and reduces CPU overhead.
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read == 0) break; // Graceful server disconnect
 
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    if (read > 0)
                     {
-                        await Task.Delay(10);
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
+                        }
                     }
                 }
             }
