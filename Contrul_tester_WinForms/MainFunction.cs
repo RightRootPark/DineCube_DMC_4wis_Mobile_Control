@@ -253,7 +253,7 @@ namespace Contrul_tester
 
                             if (collected == 24)
                             {
-                                ProcessPacket(buffer);
+                                ProcessPacket(buffer, 0);
                                 collected = 0;
                             }
                         }
@@ -270,7 +270,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset)
         {
             try
             {
@@ -279,8 +279,9 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int idx = offset + i * 4;
+                    // ⚡ Bolt: Optimize parsing using BinaryPrimitives instead of manual bit shifts
+                    int raw = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(buffer.AsSpan(idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
