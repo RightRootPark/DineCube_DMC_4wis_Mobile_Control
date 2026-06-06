@@ -32,7 +32,7 @@ namespace Contrul_tester
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
-        
+
         // Input State
         private bool isForward = false;
         private bool isBackward = false;
@@ -148,9 +148,9 @@ namespace Contrul_tester
                 // Pivot Mode Logic
                 // Requested: 2(RF)=-135, 3(RR)=135.
                 // 4(LF)=45, 5(LR)=-45 (Original values kept as per user request)
-                angleRF = -135.0; 
-                angleRR = 135.0; 
-                angleLF = 45.0; 
+                angleRF = -135.0;
+                angleRR = 135.0;
+                angleLF = 45.0;
                 angleLR = -45.0;
 
                 if (isLeft) // CCW
@@ -221,11 +221,11 @@ namespace Contrul_tester
                 if (c > 0) // Left
                 {
                     lf = -angIn; lr = angIn;    // LF: -angIn (Inverted), LR: angIn (Inverted)
-                    rf = angOut; rr = -angOut;  
+                    rf = angOut; rr = -angOut;
                 }
                 else // Right
                 {
-                    rf = -angIn; rr = angIn;    
+                    rf = -angIn; rr = angIn;
                     lf = -(-angOut); lr = -angOut; // LF: angOut (Inverted), LR: -angOut (Inverted)
                     // Simplified: lf = angOut
                 }
@@ -245,13 +245,14 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
                         int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        if (read == 0) break; // Disconnected
                         if (read > 0)
                         {
                             collected += read;
-                            
+
                             // Process multiple packets
                             while (collected >= 26) // Header(2) + Data(24) = 26
                             {
@@ -259,7 +260,7 @@ namespace Contrul_tester
                                 int headerIdx = -1;
                                 for (int i = 0; i < collected - 1; i++)
                                 {
-                                    if (buffer[i] == 0xFE && buffer[i+1] == 0xFE)
+                                    if (buffer[i] == 0xFE && buffer[i + 1] == 0xFE)
                                     {
                                         headerIdx = i;
                                         break;
@@ -296,7 +297,7 @@ namespace Contrul_tester
                                     // No header found in entire scan area?
                                     // Keep last byte just in case it's first part of header (0xFE)
                                     // Discard rest
-                                    if(collected > 0)
+                                    if (collected > 0)
                                     {
                                         byte last = buffer[collected - 1];
                                         if (last == 0xFE)
@@ -314,15 +315,12 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
+
                 }
             }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                // Handle disconnect primarily
             }
         }
 
