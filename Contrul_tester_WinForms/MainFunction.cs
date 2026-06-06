@@ -24,7 +24,7 @@ namespace Contrul_tester
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
-        
+
         // Input State
         private bool isForward = false;
         private bool isBackward = false;
@@ -243,9 +243,10 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
                         int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                        if (read == 0) break; // Disconnected
                         if (read > 0)
                         {
                             collected += read;
@@ -258,15 +259,12 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
+
                 }
             }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                // Handle disconnect primarily
             }
         }
 
