@@ -243,17 +243,23 @@ namespace Contrul_tester
                 byte[] buffer = new byte[1024];
                 int collected = 0;
 
-                while (isConnected && client != null && client.Connected)
+                while (isConnected && client != null && client.Connected && stream != null)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt: Removed DataAvailable polling and Task.Delay.
+                    // Using direct await ReadAsync eliminates CPU polling overhead and reduces packet arrival jitter.
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                    if (read == 0)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            
-                            // Process multiple packets
-                            while (collected >= 26) // Header(2) + Data(24) = 26
+                        Disconnect();
+                        break;
+                    }
+
+                    if (read > 0)
+                    {
+                        collected += read;
+
+                        // Process multiple packets
+                        while (collected >= 26) // Header(2) + Data(24) = 26
                             {
                                 // Scan for Header 0xFE, 0xFE
                                 int headerIdx = -1;
@@ -312,11 +318,6 @@ namespace Contrul_tester
                                     break; // Need more data
                                 }
                             }
-                        }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
                     }
                 }
             }
