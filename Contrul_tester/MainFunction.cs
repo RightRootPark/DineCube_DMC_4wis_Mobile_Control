@@ -245,10 +245,17 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream == null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
+                        await Task.Delay(10);
+                        continue;
+                    }
+
+                    // ⚡ Bolt: Remove DataAvailable polling to eliminate 10ms delay jitter and reduce overhead
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                    if (read == 0) break; // Stream closed
+
+                    if (read > 0)
                         {
                             collected += read;
                             
@@ -313,11 +320,7 @@ namespace Contrul_tester
                                 }
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
+
                 }
             }
             catch (Exception ex)
