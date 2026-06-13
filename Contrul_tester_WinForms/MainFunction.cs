@@ -243,24 +243,30 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
-
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    if (stream == null)
                     {
                         await Task.Delay(10);
+                        continue;
+                    }
+
+                    // Directly await ReadAsync to avoid jitter from DataAvailable polling
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read == 0)
+                    {
+                        Disconnect();
+                        break;
+                    }
+
+                    if (read > 0)
+                    {
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
+                        }
                     }
                 }
             }

@@ -1,0 +1,3 @@
+## 2024-05-24 - Avoid DataAvailable polling for jitter reduction
+**Learning:** In high-frequency network loops (like 10Hz-100Hz packet parsing), using `stream.DataAvailable` coupled with `Task.Delay` introduces significant packet arrival jitter. `ReadAsync` is inherently blocking and should be awaited directly.
+**Action:** To eliminate polling overhead and packet arrival jitter, avoid `stream.DataAvailable` paired with `Task.Delay`; use direct `await stream.ReadAsync` instead. Always include a safe `stream == null` check with a small `Task.Delay` before `ReadAsync` to prevent tight-loop CPU regression during stream initialization. Handle `read == 0` for graceful disconnects.
