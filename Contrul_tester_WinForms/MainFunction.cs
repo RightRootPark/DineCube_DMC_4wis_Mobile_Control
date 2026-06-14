@@ -243,7 +243,7 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
                         int read = await stream.ReadAsync(buffer, collected, 24 - collected);
                         if (read > 0)
@@ -256,6 +256,11 @@ namespace Contrul_tester
                                 ProcessPacket(buffer);
                                 collected = 0;
                             }
+                        }
+                        else if (read == 0)
+                        {
+                            Disconnect();
+                            break;
                         }
                     }
                     else
