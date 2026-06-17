@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using System.Buffers.Binary;
 
 namespace Contrul_tester
 {
@@ -245,9 +246,17 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream != null)
                     {
+                        // ⚡ Bolt: Removed DataAvailable polling to eliminate 10ms latency jitter.
+                        // ReadAsync naturally yields the thread until data arrives.
                         int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                        if (read == 0)
+                        {
+                            Disconnect();
+                            break;
+                        }
+
                         if (read > 0)
                         {
                             collected += read;
@@ -280,9 +289,8 @@ namespace Contrul_tester
                                     if (collected >= 26)
                                     {
                                         // Extract Data
-                                        byte[] payload = new byte[24];
-                                        Array.Copy(buffer, 2, payload, 0, 24);
-                                        ProcessPacket(payload);
+                                        // ⚡ Bolt: Pass main buffer with offset to avoid per-packet allocation and Array.Copy.
+                                        ProcessPacket(buffer, 2);
                                         lastReceivedTime = DateTime.Now;
 
                                         // Shift remaining
@@ -326,7 +334,7 @@ namespace Contrul_tester
             }
         }
 
-        private void ProcessPacket(byte[] buffer)
+        private void ProcessPacket(byte[] buffer, int offset = 0)
         {
             try
             {
@@ -335,8 +343,8 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int idx = offset + (i * 4);
+                    int raw = BinaryPrimitives.ReadInt32BigEndian(new ReadOnlySpan<byte>(buffer, idx, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
