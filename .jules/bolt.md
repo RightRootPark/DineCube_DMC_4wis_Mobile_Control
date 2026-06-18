@@ -1,0 +1,3 @@
+## 2024-06-18 - Avoid DataAvailable Polling for Network Parsing
+**Learning:** Polling `NetworkStream.DataAvailable` coupled with `Task.Delay(10)` creates ~5-10ms packet arrival jitter (standard deviation) and limits throughput. Using zero-allocation network parsing loops requires `BinaryPrimitives.ReadInt32BigEndian` over `ReadOnlySpan` to avoid memory allocations previously caused by bit-shifting manual array math.
+**Action:** Replace `DataAvailable`/`Delay` combos in network sockets with direct blocking `await stream.ReadAsync`. Check for `read == 0` for graceful disconnect. Always utilize `System.Buffers.Binary.BinaryPrimitives` when unpacking network buffers locally.
