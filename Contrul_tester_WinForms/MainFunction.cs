@@ -24,7 +24,7 @@ namespace Contrul_tester
 
         // Control State
         public DriveMode CurrentMode { get; private set; } = DriveMode.FourWS;
-        
+
         // Input State
         private bool isForward = false;
         private bool isBackward = false;
@@ -243,33 +243,39 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
-                    {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            lastReceivedTime = DateTime.Now;
-
-                            if (collected == 24)
-                            {
-                                ProcessPacket(buffer);
-                                collected = 0;
-                            }
-                        }
-                    }
-                    else
+                    if (stream == null)
                     {
                         await Task.Delay(10);
+                        continue;
+                    }
+
+                    // ⚡ Bolt: Removed DataAvailable polling to reduce packet jitter
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read > 0)
+                    {
+                        collected += read;
+                        lastReceivedTime = DateTime.Now;
+
+                        if (collected == 24)
+                        {
+                            ProcessPacket(buffer);
+                            collected = 0;
+                        }
+                    }
+                    else if (read == 0)
+                    {
+                        Disconnect();
+                        break;
                     }
                 }
             }
             catch (Exception ex)
             {
-                 // Handle disconnect primarily
+                // Handle disconnect primarily
             }
         }
 
+        // ⚡ Bolt: Use zero-allocation BinaryPrimitives for packet parsing
         private void ProcessPacket(byte[] buffer)
         {
             try
@@ -279,8 +285,7 @@ namespace Contrul_tester
 
                 for (int i = 0; i < 6; i++)
                 {
-                    int idx = i * 4;
-                    int raw = (buffer[idx] << 24) | (buffer[idx + 1] << 16) | (buffer[idx + 2] << 8) | buffer[idx + 3];
+                    int raw = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(new System.ReadOnlySpan<byte>(buffer, i * 4, 4));
 
                     if (i < 5) vals[i] = raw / 100.0;
                     else err = raw;
