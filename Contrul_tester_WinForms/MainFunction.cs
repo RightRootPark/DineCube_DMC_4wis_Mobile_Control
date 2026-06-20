@@ -243,11 +243,24 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt Optimization: Eliminated stream.DataAvailable polling and Task.Delay(10)
+                    // This reduces CPU overhead and packet arrival jitter by blocking efficiently on ReadAsync.
+                    var currentStream = stream;
+                    if (currentStream == null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
+                        await Task.Delay(10);
+                        continue;
+                    }
+
+                    int read = await currentStream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read == 0)
+                    {
+                        Disconnect();
+                        break;
+                    }
+
+                    if (read > 0)
+                    {
                             collected += read;
                             lastReceivedTime = DateTime.Now;
 
@@ -257,11 +270,6 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
             }
             catch (Exception ex)
