@@ -1,0 +1,3 @@
+## 2024-05-24 - TCP Receive Loop DataAvailable Polling Overhead
+**Learning:** Using `stream.DataAvailable` paired with `Task.Delay` in a high-frequency (e.g., 10Hz-100Hz) TCP `ReceiveLoop` introduces significant polling overhead and packet arrival jitter. `Task.Delay` limits the minimum wait time, increasing latency.
+**Action:** Eliminate `DataAvailable` polling. Instead, rely on `await stream.ReadAsync` to efficiently block and await data without wasting CPU cycles or introducing artificial delay. Always check for `stream == null` and handle zero-byte reads (`read == 0`) to detect server disconnection cleanly, preventing 100% CPU tight loops when the connection is uninitialized or dropped.
