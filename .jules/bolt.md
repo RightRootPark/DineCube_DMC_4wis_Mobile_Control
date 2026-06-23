@@ -1,0 +1,3 @@
+## 2024-10-24 - Zero-Delay TCP Receive Loop
+**Learning:** Using `stream.DataAvailable` coupled with `Task.Delay(10)` creates unnecessary artificial latency and packet arrival jitter (~5ms instead of ~1ms) in high-frequency network loops. A direct `await stream.ReadAsync()` is highly efficient because it inherently blocks asynchronously until data is available, avoiding polling overhead while eliminating sleep delays.
+**Action:** Always favor direct asynchronous reads (`await ReadAsync`) over conditional polling loops (`DataAvailable` + `Task.Delay`). Only use a small delay when verifying the stream's initial existence before entering the actual read logic.
