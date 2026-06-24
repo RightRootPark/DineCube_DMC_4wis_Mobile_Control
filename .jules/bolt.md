@@ -1,0 +1,3 @@
+## 2024-06-25 - Avoid NetworkStream.DataAvailable polling in high-frequency loops
+**Learning:** Using `stream.DataAvailable` combined with `Task.Delay(10)` in continuous receive loops introduces unnecessary artificial packet jitter (approx ~5ms variance), as it prevents the reading thread from natively blocking and responding instantaneously to incoming OS TCP buffer events.
+**Action:** Remove `DataAvailable` checks in network receive loops. Instead, directly `await stream.ReadAsync()`, which safely blocks asynchronously until data arrives (or a 0-byte disconnect event occurs), inherently eliminating polling jitter and reducing CPU overhead in this codebase's architecture.
