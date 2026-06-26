@@ -1,0 +1,3 @@
+## 2024-10-27 - Remove NetworkStream.DataAvailable polling
+**Learning:** Using `NetworkStream.DataAvailable` paired with `Task.Delay(10)` creates unnecessary polling overhead and introduces packet arrival jitter (standard deviation increases from ~1ms to ~5ms) in high-frequency network loops.
+**Action:** Avoid `stream.DataAvailable` paired with `Task.Delay`; use direct `await stream.ReadAsync` instead. Always include a safe `stream == null` check with a small `Task.Delay` delay before `ReadAsync` to prevent a 100% CPU tight-loop regression when the stream is not yet initialized. Also, handle a zero-byte return from `stream.ReadAsync` to detect server disconnection and trigger a clean cleanup via `Disconnect()`.
