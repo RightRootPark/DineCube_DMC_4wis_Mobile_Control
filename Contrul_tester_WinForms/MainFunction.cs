@@ -243,12 +243,19 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    // ⚡ Bolt: Removed DataAvailable polling to eliminate packet jitter. Direct ReadAsync block.
+                    if (stream == null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, 24 - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
+                        await Task.Delay(10);
+                        continue;
+                    }
+
+                    int read = await stream.ReadAsync(buffer, collected, 24 - collected);
+                    if (read == 0) break; // Clean disconnect
+
+                    if (read > 0)
+                    {
+                        collected += read;
                             lastReceivedTime = DateTime.Now;
 
                             if (collected == 24)
@@ -257,11 +264,6 @@ namespace Contrul_tester
                                 collected = 0;
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
             }
             catch (Exception ex)
