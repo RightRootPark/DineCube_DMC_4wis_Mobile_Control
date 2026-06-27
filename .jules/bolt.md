@@ -1,0 +1,3 @@
+## 2024-05-24 - Network ReceiveLoop Jitter Optimization
+**Learning:** The usage of `stream.DataAvailable` paired with `Task.Delay(10)` in high-frequency packet processing loops (like `ReceiveLoop`) causes significant packet arrival jitter. `DataAvailable` only reports if data is already buffered, leading to artificial polling delays when waiting for incoming network streams.
+**Action:** To eliminate polling overhead and reduce packet arrival jitter, replace `stream.DataAvailable` with direct `await stream.ReadAsync`. Ensure a `stream == null` check with a small `Task.Delay` is included before `ReadAsync` to prevent a 100% CPU tight-loop regression during initial connection establishment.
