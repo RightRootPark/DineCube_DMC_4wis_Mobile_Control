@@ -245,14 +245,26 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream == null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
-                        {
-                            collected += read;
-                            
-                            // Process multiple packets
+                        await Task.Delay(10);
+                        continue;
+                    }
+
+                    // Optimized: Using blocking ReadAsync instead of polling DataAvailable + Task.Delay to eliminate arrival jitter
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+
+                    if (read == 0)
+                    {
+                        Disconnect();
+                        break;
+                    }
+
+                    if (read > 0)
+                    {
+                        collected += read;
+
+                        // Process multiple packets
                             while (collected >= 26) // Header(2) + Data(24) = 26
                             {
                                 // Scan for Header 0xFE, 0xFE
@@ -313,11 +325,6 @@ namespace Contrul_tester
                                 }
                             }
                         }
-                    }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
                 }
             }
             catch (Exception ex)
