@@ -1,0 +1,3 @@
+## 2024-06-15 - DataAvailable Polling Jitter
+**Learning:** Polling `stream.DataAvailable` coupled with `Task.Delay(10)` introduces artificial packet arrival jitter (up to 10ms) in high-frequency network loops, leading to suboptimal performance in processing incoming data packets.
+**Action:** Always prefer using direct asynchronous `await stream.ReadAsync()` without checking `DataAvailable` to drastically eliminate polling jitter and lower latency. Use a check for `read == 0` to detect server disconnections natively. Always add a small safe-guard `Task.Delay` check for when `stream == null` to prevent tight loops before connection initialization.
