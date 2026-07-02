@@ -1,0 +1,3 @@
+## 2024-07-02 - Removed DataAvailable polling & Array.Copy in TCP ReceiveLoop
+**Learning:** The previous implementation used `stream.DataAvailable` coupled with `Task.Delay(10)` and `Array.Copy` to slice packets, causing GC overhead and artificial 10ms jitter per read cycle in high-frequency network scenarios.
+**Action:** Replaced `DataAvailable` polling with direct blocking `await stream.ReadAsync`, handling zero-byte reads for disconnects. Removed `Array.Copy` by passing main buffer offset directly to `ProcessPacket`, using `BinaryPrimitives.ReadInt32BigEndian` for faster, zero-allocation packet parsing. Tested via isolated console dummy projects on Linux due to Windows WPF/WinForms ties.
