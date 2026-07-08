@@ -1,0 +1,4 @@
+
+## 2024-05-18 - Eliminating Network Polling Jitter
+**Learning:** In high-frequency `ReceiveLoop` implementations (like those in `Contrul_tester` and `Contrul_tester_WinForms`), using `stream.DataAvailable` coupled with an `else { await Task.Delay(10); }` introduces significant packet arrival jitter. `Task.Delay` schedules a timer that typically has ~15.6ms resolution on Windows, meaning incoming packets are delayed unpredictably, and the CPU wastes cycles checking empty streams.
+**Action:** Replace `DataAvailable` polling with a direct `await stream.ReadAsync`. `ReadAsync` uses I/O completion ports (IOCP) under the hood, instantly waking the thread the microsecond a packet arrives, eliminating artificial delay while completely avoiding spin-waiting. Remember to check for a `0` byte read which indicates a graceful disconnection. Always ensure `stream == null` is handled gracefully before a direct read.

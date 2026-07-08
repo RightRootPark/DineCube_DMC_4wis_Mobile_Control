@@ -245,16 +245,29 @@ namespace Contrul_tester
 
                 while (isConnected && client != null && client.Connected)
                 {
-                    if (stream != null && stream.DataAvailable)
+                    if (stream == null)
                     {
-                        int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
-                        if (read > 0)
+                        await Task.Delay(10);
+                        continue;
+                    }
+
+                    // ⚡ Bolt: Removed DataAvailable polling and Task.Delay to eliminate jitter.
+                    // Direct ReadAsync provides minimal latency and reduces GC overhead from delay tasks.
+                    int read = await stream.ReadAsync(buffer, collected, buffer.Length - collected);
+                    if (read == 0)
+                    {
+                        // ⚡ Bolt: 0 bytes indicates graceful disconnect
+                        Disconnect();
+                        break;
+                    }
+
+                    if (read > 0)
+                    {
+                        collected += read;
+
+                        // Process multiple packets
+                        while (collected >= 26) // Header(2) + Data(24) = 26
                         {
-                            collected += read;
-                            
-                            // Process multiple packets
-                            while (collected >= 26) // Header(2) + Data(24) = 26
-                            {
                                 // Scan for Header 0xFE, 0xFE
                                 int headerIdx = -1;
                                 for (int i = 0; i < collected - 1; i++)
@@ -314,11 +327,6 @@ namespace Contrul_tester
                             }
                         }
                     }
-                    else
-                    {
-                        await Task.Delay(10);
-                    }
-                }
             }
             catch (Exception ex)
             {
